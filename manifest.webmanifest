@@ -1,0 +1,17 @@
+{
+  "name": "Hamster Solver",
+  "short_name": "Hamster",
+  "description": "Selesaikan puzzle hamster dari screenshot papan kosong.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fcecd6",
+  "theme_color": "#f3a756",
+  "lang": "id",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
