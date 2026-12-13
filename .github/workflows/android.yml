@@ -1,0 +1,39 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build debug APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HamsterOverlay-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publikasikan ke Releases (tautan unduh tetap)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk HamsterOverlay.apk
+          gh release delete latest --cleanup-tag -y || true
+          gh release create latest HamsterOverlay.apk --target "$GITHUB_SHA" \
+            --title "Hamster Overlay (terbaru)" \
+            --notes "APK terbaru. Unduh HamsterOverlay.apk di HP Android lalu pasang."
