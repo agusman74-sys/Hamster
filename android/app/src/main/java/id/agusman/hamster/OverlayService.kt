@@ -142,26 +142,32 @@ class OverlayService : Service() {
         )
     }
 
-    /** Ambil frame terbaru yang tiba setelah `since`, lalu salin ke IntArray (ABGR). null bila gagal. */
+    private fun copyFrame(img: android.media.Image): Triple<IntArray, Int, Int> {
+        val w = img.width; val h = img.height
+        val plane = img.planes[0]
+        val rs = plane.rowStride
+        val ib = plane.buffer.order(ByteOrder.nativeOrder()).asIntBuffer()
+        val px = IntArray(w * h)
+        if (rs == w * 4) ib.get(px, 0, w * h)
+        else for (y in 0 until h) { ib.position(y * rs / 4); ib.get(px, y * w, w) }
+        return Triple(px, w, h)
+    }
+
+    /**
+     * Ambil frame terbaru. Utamakan frame yang tiba sesudah ketukan (`since`); bila layar statis dan
+     * tidak ada frame baru sampai `deadline`, pakai frame terakhir yang ada. null bila belum ada frame sama sekali.
+     */
     private fun grabFrame(since: Long, deadline: Long): Triple<IntArray, Int, Int>? {
         while (true) {
+            val now = SystemClock.uptimeMillis()
             synchronized(lock) {
                 val img = latest
-                if (img != null && latestTime >= since) {
+                if (img != null && (latestTime >= since || now >= deadline)) {
                     latest = null
-                    try {
-                        val w = img.width; val h = img.height
-                        val plane = img.planes[0]
-                        val rs = plane.rowStride
-                        val ib = plane.buffer.order(ByteOrder.nativeOrder()).asIntBuffer()
-                        val px = IntArray(w * h)
-                        if (rs == w * 4) ib.get(px, 0, w * h)
-                        else for (y in 0 until h) { ib.position(y * rs / 4); ib.get(px, y * w, w) }
-                        return Triple(px, w, h)
-                    } finally { img.close() }
+                    try { return copyFrame(img) } finally { img.close() }
                 }
             }
-            if (SystemClock.uptimeMillis() >= deadline) return null
+            if (now >= deadline + 1500) return null // belum pernah ada frame
             SystemClock.sleep(8)
         }
     }
@@ -172,8 +178,8 @@ class OverlayService : Service() {
             try {
                 // beri waktu ~2 frame agar gelembung benar-benar hilang dari layar, lalu ambil frame terbaru
                 SystemClock.sleep(70)
-                val frame = grabFrame(t0 + 20, t0 + 700)
-                if (frame == null) { fail("Tidak bisa menangkap layar. Coba lagi."); return@post }
+                val frame = grabFrame(t0, t0 + 600)
+                if (frame == null) { fail("Layar belum tertangkap. Tutup overlay dari notifikasi lalu Mulai lagi."); return@post }
                 val out = Solver.analyze(frame.first, frame.second, frame.third, 0, true)
                 val res = out.result
                 when {
