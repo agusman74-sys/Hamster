@@ -27,11 +27,6 @@ object Solver {
         return sqrt(d0 * d0 + d1 * d1 + d2 * d2)
     }
 
-    private fun distBg(r: Int, g: Int, b: Int, bg: IntArray): Double {
-        val d0 = (r - bg[0]).toDouble(); val d1 = (g - bg[1]).toDouble(); val d2 = (b - bg[2]).toDouble()
-        return sqrt(d0 * d0 + d1 * d1 + d2 * d2)
-    }
-
     private fun runs(active: BooleanArray, mergeGap: Int, minLen: Int): List<IntArray> {
         val out = ArrayList<IntArray>()
         var s = -1
@@ -55,65 +50,84 @@ object Solver {
 
     private fun median(a: List<Double>): Double = a.sorted()[a.size shr 1]
 
-    /** pixels = ARGB (Bitmap.getPixels). forceN = 0 untuk otomatis. */
-    fun analyze(pixels: IntArray, width: Int, height: Int, forceN: Int = 0): Outcome {
+    /** pixels = ARGB (atau ABGR bila abgr=true, urutan byte RGBA dari ImageReader). forceN = 0 untuk otomatis. */
+    fun analyze(pixels: IntArray, width: Int, height: Int, forceN: Int = 0, abgr: Boolean = false): Outcome {
         val w = width
         val h = height
-        val mask = ByteArray(w * h)
-        for (i in 0 until w * h) {
-            val p = pixels[i]
-            val r = (p shr 16) and 255
-            val g = (p shr 8) and 255
-            val b = p and 255
-            val m = min(distBg(r, g, b, BG[0]), min(distBg(r, g, b, BG[1]), distBg(r, g, b, BG[2])))
-            mask[i] = if (m > 45) 1 else 0
+        val rSh = if (abgr) 0 else 16
+        val bSh = if (abgr) 16 else 0
+        // Deteksi papan pada resolusi setengah (4x lebih cepat); warna dibaca di resolusi penuh.
+        val step = if (min(w, h) >= 600) 2 else 1
+        val mw = w / step
+        val mh = h / step
+        val mask = ByteArray(mw * mh)
+        val b0 = BG[0]; val b1 = BG[1]; val b2 = BG[2]
+        for (y in 0 until mh) {
+            val src = y * step * w
+            val dst = y * mw
+            for (x in 0 until mw) {
+                val p = pixels[src + x * step]
+                val r = (p shr rSh) and 255
+                val g = (p shr 8) and 255
+                val b = (p shr bSh) and 255
+                var d0 = r - b0[0]; var d1 = g - b0[1]; var d2 = b - b0[2]
+                if (d0 * d0 + d1 * d1 + d2 * d2 <= 2025) continue
+                d0 = r - b1[0]; d1 = g - b1[1]; d2 = b - b1[2]
+                if (d0 * d0 + d1 * d1 + d2 * d2 <= 2025) continue
+                d0 = r - b2[0]; d1 = g - b2[1]; d2 = b - b2[2]
+                if (d0 * d0 + d1 * d1 + d2 * d2 <= 2025) continue
+                mask[dst + x] = 1
+            }
         }
-        val rowAct = BooleanArray(h)
-        for (y in 0 until h) {
+        val rowAct = BooleanArray(mh)
+        for (y in 0 until mh) {
             var c = 0
-            val o = y * w
-            for (x in 0 until w) c += mask[o + x]
-            rowAct[y] = c > 0.5 * w
+            val o = y * mw
+            for (x in 0 until mw) c += mask[o + x]
+            rowAct[y] = c > 0.5 * mw
         }
-        val band = longest(runs(rowAct, max(6, (h * 0.02).roundToInt()), 20))
+        val band = longest(runs(rowAct, max(3, (mh * 0.02).roundToInt()), 10))
             ?: return Outcome(null, "Papan tidak ditemukan. Pastikan seluruh papan terlihat di layar.")
         val y0 = band[0]; val y1 = band[1]; val bh = y1 - y0 + 1
 
-        val colAct = BooleanArray(w)
-        for (x in 0 until w) {
+        val colAct = BooleanArray(mw)
+        for (x in 0 until mw) {
             var cc = 0
-            for (y in y0..y1) cc += mask[y * w + x]
+            for (y in y0..y1) cc += mask[y * mw + x]
             colAct[x] = cc > 0.5 * bh
         }
-        val mc = longest(runs(colAct, max(6, (w * 0.02).roundToInt()), 20))
+        val mc = longest(runs(colAct, max(3, (mw * 0.02).roundToInt()), 10))
             ?: return Outcome(null, "Kolom papan tidak ditemukan.")
         val x0 = mc[0]; val x1 = mc[1]
 
-        val rowGap = BooleanArray(h)
-        val colGap = BooleanArray(w)
-        for (y in 0 until h) {
+        val rowGap = BooleanArray(mh)
+        val colGap = BooleanArray(mw)
+        for (y in 0 until mh) {
             var rc = 0
-            val ro = y * w
+            val ro = y * mw
             for (x in x0..x1) rc += mask[ro + x]
             rowGap[y] = y in y0..y1 && rc > 0.15 * (x1 - x0 + 1)
         }
-        for (x in 0 until w) {
+        for (x in 0 until mw) {
             var qc = 0
-            for (y in y0..y1) qc += mask[y * w + x]
+            for (y in y0..y1) qc += mask[y * mw + x]
             colGap[x] = x in x0..x1 && qc > 0.15 * bh
         }
-        val rowRuns = runs(rowGap, 0, 8)
-        val colRuns = runs(colGap, 0, 8)
+        val minRun = max(3, 8 / step)
+        val rowRuns = runs(rowGap, 0, minRun).map { intArrayOf(it[0] * step, it[1] * step + step - 1) }
+        val colRuns = runs(colGap, 0, minRun).map { intArrayOf(it[0] * step, it[1] * step + step - 1) }
+        val fx0 = x0 * step; val fy0 = y0 * step
+        val fx1 = x1 * step + step - 1; val fy1 = y1 * step + step - 1
 
         val n: Int
         val xs: List<IntArray>
         val ys: List<IntArray>
         if (forceN > 0) {
             n = forceN
-            val pw = (x1 - x0 + 1).toDouble() / n
-            val ph = (y1 - y0 + 1).toDouble() / n
-            xs = (0 until n).map { intArrayOf((x0 + it * pw).roundToInt(), (x0 + (it + 1) * pw - 1).roundToInt()) }
-            ys = (0 until n).map { intArrayOf((y0 + it * ph).roundToInt(), (y0 + (it + 1) * ph - 1).roundToInt()) }
+            val pw = (fx1 - fx0 + 1).toDouble() / n
+            val ph = (fy1 - fy0 + 1).toDouble() / n
+            xs = (0 until n).map { intArrayOf((fx0 + it * pw).roundToInt(), (fx0 + (it + 1) * pw - 1).roundToInt()) }
+            ys = (0 until n).map { intArrayOf((fy0 + it * ph).roundToInt(), (fy0 + (it + 1) * ph - 1).roundToInt()) }
         } else {
             if (colRuns.size != rowRuns.size || colRuns.size < 4) {
                 return Outcome(null, "Ukuran grid tidak jelas (${colRuns.size} kolom, ${rowRuns.size} baris).")
@@ -132,9 +146,9 @@ object Solver {
                 val cx = (xa + fx * cw).roundToInt().coerceIn(0, w - 1)
                 val cy = (ya + fy * ch).roundToInt().coerceIn(0, h - 1)
                 val p = pixels[cy * w + cx]
-                samples.add(doubleArrayOf(((p shr 16) and 255).toDouble(), ((p shr 8) and 255).toDouble(), (p and 255).toDouble()))
+                samples.add(doubleArrayOf(((p shr rSh) and 255).toDouble(), ((p shr 8) and 255).toDouble(), ((p shr bSh) and 255).toDouble()))
             }
-            for (t in ts) { add(t, 0.08); add(0.06, t); add(0.94, t) }
+            for (t in ts) { add(t, 0.09); add(0.08, t); add(0.92, t) }
             var bestS: List<DoubleArray> = emptyList()
             for (s1 in samples) {
                 val nb = samples.filter { dist(s1, it) < 14 }
@@ -146,7 +160,7 @@ object Solver {
         val regions = clusterRegions(colors, n)
             ?: return Outcome(null, "Jumlah warna yang terbaca tidak sama dengan $n. Coba lagi dengan papan terlihat jelas.")
         val sols = solve(regions, n, 2)
-        return Outcome(Result(n, xs, ys, intArrayOf(x0, y0, x1, y1), regions, sols), null)
+        return Outcome(Result(n, xs, ys, intArrayOf(fx0, fy0, fx1, fy1), regions, sols), null)
     }
 
     private fun leaderCluster(cells: List<DoubleArray>, t: Double): Pair<List<DoubleArray>, IntArray> {

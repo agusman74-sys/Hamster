@@ -29,6 +29,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
+import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -56,7 +57,9 @@ class OverlayService : Service() {
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var overlay: ResultView? = null
 
-    @Volatile private var captureAfter = 0L // 0 = tidak ada permintaan tangkap layar
+    private val lock = Any()
+    private var latest: android.media.Image? = null   // frame terbaru (dipertahankan sampai dipakai)
+    private var latestTime = 0L
     @Volatile private var busy = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -122,30 +125,16 @@ class OverlayService : Service() {
         val (w, h) = realSize()
         screenW = w; screenH = h
         val dpi = resources.displayMetrics.densityDpi
-        val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+        val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
         reader = r
         r.setOnImageAvailableListener({ rd ->
             val img = try { rd.acquireLatestImage() } catch (e: Exception) { null }
-            if (img == null) return@setOnImageAvailableListener
-            try {
-                val t = captureAfter
-                if (t != 0L && SystemClock.uptimeMillis() >= t && !busy) {
-                    captureAfter = 0L
-                    busy = true
-                    val plane = img.planes[0]
-                    val rowPixels = plane.rowStride / plane.pixelStride
-                    val tmp = Bitmap.createBitmap(rowPixels, img.height, Bitmap.Config.ARGB_8888)
-                    tmp.copyPixelsFromBuffer(plane.buffer)
-                    val bmp = Bitmap.createBitmap(tmp, 0, 0, img.width, img.height)
-                    if (bmp !== tmp) tmp.recycle()
-                    solveBitmap(bmp)
+            if (img != null) {
+                synchronized(lock) {
+                    latest?.close()
+                    latest = img
+                    latestTime = SystemClock.uptimeMillis()
                 }
-            } catch (e: Throwable) {
-                busy = false
-                toast("Gagal membaca layar: ${e.message}")
-                main.post { restoreBubble() }
-            } finally {
-                img.close()
             }
         }, workerHandler)
         display = projection!!.createVirtualDisplay(
@@ -153,25 +142,86 @@ class OverlayService : Service() {
         )
     }
 
-    private fun solveBitmap(bmp: Bitmap) {
-        val px = IntArray(bmp.width * bmp.height)
-        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-        val w = bmp.width; val h = bmp.height
-        bmp.recycle()
-        val out = Solver.analyze(px, w, h, 0)
-        busy = false
-        main.post {
-            restoreBubble()
-            val res = out.result
-            when {
-                res == null -> toast(out.error ?: "Papan tidak terbaca")
-                res.solutions.isEmpty() -> toast("Tidak ada susunan yang cocok. Pastikan seluruh papan terlihat.")
-                else -> {
-                    showResult(res, res.solutions[0])
-                    if (res.solutions.size > 1) toast("Ada lebih dari satu susunan, ditampilkan yang pertama")
+    /** Ambil frame terbaru yang tiba setelah `since`, lalu salin ke IntArray (ABGR). null bila gagal. */
+    private fun grabFrame(since: Long, deadline: Long): Triple<IntArray, Int, Int>? {
+        while (true) {
+            synchronized(lock) {
+                val img = latest
+                if (img != null && latestTime >= since) {
+                    latest = null
+                    try {
+                        val w = img.width; val h = img.height
+                        val plane = img.planes[0]
+                        val rs = plane.rowStride
+                        val ib = plane.buffer.order(ByteOrder.nativeOrder()).asIntBuffer()
+                        val px = IntArray(w * h)
+                        if (rs == w * 4) ib.get(px, 0, w * h)
+                        else for (y in 0 until h) { ib.position(y * rs / 4); ib.get(px, y * w, w) }
+                        return Triple(px, w, h)
+                    } finally { img.close() }
                 }
             }
+            if (SystemClock.uptimeMillis() >= deadline) return null
+            SystemClock.sleep(8)
         }
+    }
+
+    private fun runSolve() {
+        val t0 = SystemClock.uptimeMillis()
+        workerHandler?.post {
+            try {
+                // beri waktu ~2 frame agar gelembung benar-benar hilang dari layar, lalu ambil frame terbaru
+                SystemClock.sleep(70)
+                val frame = grabFrame(t0 + 20, t0 + 700)
+                if (frame == null) { fail("Tidak bisa menangkap layar. Coba lagi."); return@post }
+                val out = Solver.analyze(frame.first, frame.second, frame.third, 0, true)
+                val res = out.result
+                when {
+                    res == null -> fail(out.error ?: "Papan tidak terbaca")
+                    res.solutions.isEmpty() -> fail("Tidak ada susunan yang cocok. Pastikan seluruh papan terlihat.")
+                    else -> main.post { deliver(res, res.solutions[0]) }
+                }
+            } catch (e: Throwable) {
+                fail("Gagal: ${e.message}")
+            }
+        }
+    }
+
+    private fun fail(msg: String) {
+        busy = false
+        main.post { restoreBubble(); toast(msg) }
+    }
+
+    private fun deliver(res: Solver.Result, sol: IntArray) {
+        val prefs = getSharedPreferences("hamster", Context.MODE_PRIVATE)
+        val clicker = HamsterClickService.instance
+        if (prefs.getBoolean("auto", true) && clicker != null) {
+            val pts = (0 until res.n).map { r ->
+                val xs = res.xs[sol[r]]; val ys = res.ys[r]
+                Pair((xs[0] + xs[1]) / 2f, (ys[0] + ys[1]) / 2f)
+            }
+            // gelembung disembunyikan dan tidak bisa disentuh selama mengetuk
+            setBubbleTouchable(false)
+            clicker.tapAll(pts, 2) { ok ->
+                busy = false
+                setBubbleTouchable(true)
+                restoreBubble()
+                if (!ok) toast("Auto klik terhenti. Coba lagi.")
+            }
+        } else {
+            busy = false
+            restoreBubble()
+            showResult(res, sol)
+            if (res.solutions.size > 1) toast("Ada lebih dari satu susunan, ditampilkan yang pertama")
+        }
+    }
+
+    private fun setBubbleTouchable(on: Boolean) {
+        val b = bubble ?: return
+        val p = bubbleParams ?: return
+        p.flags = if (on) p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        else p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        runCatching { wm.updateViewLayout(b, p) }
     }
 
     // ---------- tampilan ----------
@@ -196,24 +246,9 @@ class OverlayService : Service() {
     private fun onBubbleTap() {
         if (overlay != null) { removeResult(); return }
         if (busy) return
-        // sembunyikan gelembung (supaya tidak ikut tertangkap), tunggu frame baru, lalu proses
-        bubble?.alpha = 0f
-        captureAfter = SystemClock.uptimeMillis() + 300
-        main.postDelayed({
-            if (captureAfter != 0L) { // tidak ada frame baru: layar statis
-                captureAfter = SystemClock.uptimeMillis()
-                bubble?.alpha = 0f
-                // paksa satu pembaruan layar agar frame baru terkirim
-                bubbleParams?.let { runCatching { wm.updateViewLayout(bubble, it) } }
-            }
-        }, 900)
-        main.postDelayed({
-            if (captureAfter != 0L) {
-                captureAfter = 0L
-                restoreBubble()
-                toast("Tidak bisa menangkap layar. Coba lagi.")
-            }
-        }, 2500)
+        busy = true
+        bubble?.alpha = 0f   // sembunyikan gelembung agar tidak ikut tertangkap
+        runSolve()
     }
 
     private fun showResult(res: Solver.Result, sol: IntArray) {
@@ -250,6 +285,7 @@ class OverlayService : Service() {
         bubble?.let { runCatching { wm.removeView(it) } }
         bubble = null
         display?.release()
+        synchronized(lock) { latest?.close(); latest = null }
         reader?.close()
         runCatching { projection?.stop() }
         projection = null

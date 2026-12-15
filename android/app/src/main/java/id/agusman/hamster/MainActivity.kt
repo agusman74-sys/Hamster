@@ -14,6 +14,7 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 
@@ -22,6 +23,13 @@ class MainActivity : Activity() {
     private val reqOverlay = 11
     private val reqCapture = 12
     private val reqNotif = 13
+    private lateinit var statusView: TextView
+
+    override fun onResume() {
+        super.onResume()
+        val on = HamsterClickService.instance != null
+        statusView.text = if (on) "Layanan Auto klik: AKTIF" else "Layanan Auto klik: belum aktif"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,10 +54,27 @@ class MainActivity : Activity() {
         ))
         col.addView(button("1. Izinkan tampil di atas aplikasi lain") { askOverlay() })
         col.addView(button("2. Mulai overlay") { start() })
+        col.addView(text("\nAuto klik (opsional)", 16f, true))
+        col.addView(text(
+            "Kalau aktif, setelah hamster ditemukan aplikasi langsung mengetuk tiap kotak 2 kali, jadi tidak perlu menyentuh layar. " +
+                "Perlu mengaktifkan layanan Aksesibilitas 'Hamster Overlay (Auto klik)'.", 14f, false, "#9A7B62"
+        ))
+        val sw = Switch(this).apply {
+            text = "Auto klik hamster"
+            isChecked = getSharedPreferences("hamster", MODE_PRIVATE).getBoolean("auto", true)
+            setOnCheckedChangeListener { _, on -> getSharedPreferences("hamster", MODE_PRIVATE).edit().putBoolean("auto", on).apply() }
+        }
+        col.addView(sw)
+        statusView = text("", 14f, true, "#D9822B")
+        col.addView(statusView)
+        col.addView(button("3. Aktifkan layanan Auto klik") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        })
         col.addView(text(
             "\nCara pakai:\n• Tekan Mulai, setujui izin rekam layar.\n• Buka game sampai papan terlihat penuh.\n" +
                 "• Ketuk gelembung 🐹 untuk menampilkan hamster, ketuk lagi untuk menyembunyikan.\n" +
                 "• Gelembung bisa digeser. Untuk berhenti, tekan 'Berhenti' di notifikasi.\n\n" +
+                "Android 13+: kalau layanan Auto klik abu-abu/ditolak, buka Info Aplikasi Hamster Overlay → menu ⋮ → 'Izinkan setelan terbatas', lalu aktifkan lagi.\n\n" +
                 "Catatan: kalau game memblokir tangkap layar, hasilnya layar hitam dan papan tidak terbaca.", 14f, false, "#9A7B62"
         ))
         setContentView(ScrollView(this).apply { addView(col) })
