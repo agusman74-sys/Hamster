@@ -28,7 +28,7 @@ class MainActivity : Activity() {
                 "2. Buka game Anda. Akan muncul bingkai oranye (dengan lubang di tengah), tombol biru ✥, dan panel kecil di atas layar.\n" +
                 "3. Geser ✥ sampai LUBANG bingkai tepat di pusat analog game. Tombol − dan + mengatur besar bingkai.\n" +
                 "4. Arahkan analog dengan menggeser jari di BINGKAI oranye (bukan di lubangnya), seperti menggeser analog. Analog di game akan mengikuti.\n" +
-                "5. Angkat jari: posisi analog TETAP ditahan.\n" +
+                "5. Angkat jari: sekitar 0,1 detik kemudian posisi analog ditahan. Selama jari Anda menyentuh layar, penahanan sengaja berhenti sebentar (aturan Android), lalu menyambung lagi otomatis.\n" +
                 "6. Ganti arah: sentuh/geser bingkai lagi. Lepas total: tekan \"Lepas\".\n\n" +
                 "Untuk menutup: matikan Hold Stick di Pengaturan Aksesibilitas."
         }

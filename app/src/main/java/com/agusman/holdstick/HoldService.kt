@@ -8,6 +8,8 @@ import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -47,6 +49,10 @@ class HoldService : AccessibilityService() {
     private var targetX = 0f
     private var targetY = 0f
     private var segCount = 0
+    private var wantHold = false
+    private var userTouching = false
+    private val handler = Handler(Looper.getMainLooper())
+    private val restartRunnable = Runnable { tryStart() }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
     private fun holePx(): Int = dp(48)
@@ -85,6 +91,7 @@ class HoldService : AccessibilityService() {
                 setOnTouchListener { _, e ->
                     when (e.actionMasked) {
                         MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> steerTo(e.rawX, e.rawY)
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> fingerUp()
                     }
                     true
                 }
@@ -230,8 +237,12 @@ class HoldService : AccessibilityService() {
         return Pair(loc[0] + half.toFloat(), loc[1] + half.toFloat())
     }
 
-    // Dipanggil saat jari Anda menyentuh/menggeser di bingkai.
+    // Jari Anda menyentuh/menggeser di bingkai: hanya catat arahnya.
+    // (Android membatalkan sentuhan buatan bila ada sentuhan asli, jadi
+    // penahanan baru dimulai setelah jari diangkat.)
     private fun steerTo(fx: Float, fy: Float) {
+        userTouching = true
+        handler.removeCallbacks(restartRunnable)
         if (releasing) return
         val (cx, cy) = centerXY()
         var vx = fx - cx
@@ -244,7 +255,21 @@ class HoldService : AccessibilityService() {
         }
         targetX = cx + vx
         targetY = cy + vy
-        if (!chainActive) startChain(cx, cy)
+        setStatus("Arahkan, lalu angkat jari")
+    }
+
+    private fun fingerUp() {
+        userTouching = false
+        if (releasing) return
+        wantHold = true
+        handler.removeCallbacks(restartRunnable)
+        handler.postDelayed(restartRunnable, 120)
+    }
+
+    private fun tryStart() {
+        if (!wantHold || chainActive || userTouching || releasing) return
+        val (cx, cy) = centerXY()
+        startChain(cx, cy)
     }
 
     private fun startChain(cx: Float, cy: Float) {
@@ -298,27 +323,42 @@ class HoldService : AccessibilityService() {
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
-                resetState("Dibatalkan sistem")
+                chainActive = false
+                lastStroke = null
+                if (wantHold && !releasing) {
+                    // Terputus (biasanya karena ada sentuhan asli). Sambung lagi.
+                    setStatus("Terputus, menyambung ulang...")
+                    handler.removeCallbacks(restartRunnable)
+                    handler.postDelayed(restartRunnable, 300)
+                } else {
+                    releasing = false
+                    wantHold = false
+                    setStatus("Dilepas")
+                }
             }
         }, null)
-        if (!ok) resetState("Gagal mengirim sentuhan")
-    }
-
-    private fun release() {
-        if (chainActive) {
-            releasing = true
-            setStatus("Melepas...")
+        if (!ok) {
+            chainActive = false
+            lastStroke = null
+            wantHold = false
+            releasing = false
+            setStatus("Gagal mengirim sentuhan")
         }
     }
 
-    private fun resetState(msg: String) {
-        chainActive = false
-        releasing = false
-        lastStroke = null
-        setStatus(msg)
+    private fun release() {
+        wantHold = false
+        handler.removeCallbacks(restartRunnable)
+        if (chainActive) {
+            releasing = true
+            setStatus("Melepas...")
+        } else {
+            setStatus("Dilepas")
+        }
     }
 
     private fun removeViews() {
+        handler.removeCallbacks(restartRunnable)
         if (!::wm.isInitialized) return
         try { panel?.let { wm.removeView(it) } } catch (_: Exception) {}
         try { handle?.let { wm.removeView(it) } } catch (_: Exception) {}
@@ -334,10 +374,12 @@ class HoldService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
 
     override fun onInterrupt() {
-        releasing = true
+        wantHold = false
+        if (chainActive) releasing = true
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        wantHold = false
         releasing = true
         removeViews()
         return super.onUnbind(intent)
