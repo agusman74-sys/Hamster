@@ -5,6 +5,9 @@ on:
     branches: [main, master, holdstick]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,7 +22,17 @@ jobs:
           gradle-version: 8.7
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk HoldStick.apk
       - uses: actions/upload-artifact@v4
         with:
           name: HoldStick-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: HoldStick.apk
+      - name: Publish release with APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "holdstick-${{ github.run_number }}" HoldStick.apk \
+            --title "Hold Stick APK (build ${{ github.run_number }})" \
+            --notes "APK Hold Stick untuk Android. Unduh HoldStick.apk lalu pasang." \
+            --target "${{ github.sha }}"
