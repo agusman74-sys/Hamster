@@ -25,11 +25,11 @@ class MainActivity : Activity() {
                 "Cara pakai:\n" +
                 "1. Tekan tombol di bawah, cari \"Hold Stick\", lalu aktifkan.\n" +
                 "   (Android 13+: jika ditolak, buka Info Aplikasi > menu ⋮ > Izinkan setelan terbatas, lalu ulangi.)\n" +
-                "2. Buka game Anda. Akan muncul bulatan oranye \"C\", bulatan biru \"T\", dan panel kecil di atas layar.\n" +
-                "3. Geser \"C\" tepat ke pusat analog game.\n" +
-                "4. Geser \"T\" ke arah yang Anda mau (misalnya kiri atas dari C). Makin jauh T dari C, makin penuh analog ditarik.\n" +
-                "5. Tekan \"▶ Mulai\". Analog akan ditarik dari C ke T dan ditahan.\n" +
-                "6. Tekan \"■ Stop\" untuk melepas. Untuk mengganti arah, Stop dulu, geser T, lalu Mulai lagi.\n\n" +
+                "2. Buka game Anda. Akan muncul bingkai oranye (dengan lubang di tengah), tombol biru ✥, dan panel kecil di atas layar.\n" +
+                "3. Geser ✥ sampai LUBANG bingkai tepat di pusat analog game. Tombol − dan + mengatur besar bingkai.\n" +
+                "4. Arahkan analog dengan menggeser jari di BINGKAI oranye (bukan di lubangnya), seperti menggeser analog. Analog di game akan mengikuti.\n" +
+                "5. Angkat jari: posisi analog TETAP ditahan.\n" +
+                "6. Ganti arah: sentuh/geser bingkai lagi. Lepas total: tekan \"Lepas\".\n\n" +
                 "Untuk menutup: matikan Hold Stick di Pengaturan Aksesibilitas."
         }
         root.addView(help)
