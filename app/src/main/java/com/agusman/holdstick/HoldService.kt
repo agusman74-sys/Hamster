@@ -21,16 +21,19 @@ class HoldService : AccessibilityService() {
 
     private lateinit var wm: WindowManager
     private var panel: View? = null
-    private var marker: View? = null
+    private var cView: TextView? = null   // titik awal (pusat analog)
+    private var tView: TextView? = null   // titik tujuan (arah)
+    private var cLp: WindowManager.LayoutParams? = null
+    private var tLp: WindowManager.LayoutParams? = null
     private var toggleBtn: Button? = null
-    private var radiusLabel: TextView? = null
+    private var statusText: TextView? = null
 
     private var holding = false        // pengguna ingin menahan
     private var chainActive = false    // rantai sentuhan masih berjalan
     private var lastStroke: StrokeDescription? = null
     private var endX = 0f
     private var endY = 0f
-    private var radiusDp = 100
+    private var segDone = 0
 
     private val segMs = 400L
 
@@ -39,20 +42,31 @@ class HoldService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        buildMarker()
+        val w = resources.displayMetrics.widthPixels
+        val h = resources.displayMetrics.heightPixels
+        // posisi awal: dekat analog kiri bawah, tujuan di kiri atasnya
+        val cSize = dp(56)
+        val tSize = dp(44)
+        val cx = (w * 0.128f).toInt()
+        val cy = (h * 0.635f).toInt()
+        val (cv, cl) = buildMarker("C", cSize, 0xAAFF5722.toInt(), cx - cSize / 2, cy - cSize / 2)
+        val (tv, tl) = buildMarker("T", tSize, 0xAA2196F3.toInt(), cx - dp(70) - tSize / 2, cy - dp(70) - tSize / 2)
+        cView = cv; cLp = cl
+        tView = tv; tLp = tl
         buildPanel()
     }
 
-    private fun buildMarker() {
-        val size = dp(64)
+    private fun buildMarker(
+        label: String, size: Int, color: Int, x: Int, y: Int
+    ): Pair<TextView, WindowManager.LayoutParams> {
         val tv = TextView(this).apply {
-            text = "J"
+            text = label
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            textSize = 20f
+            textSize = 16f
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xAAFF5722.toInt())
+                setColor(color)
                 setStroke(dp(3), Color.WHITE)
             }
         }
@@ -63,8 +77,8 @@ class HoldService : AccessibilityService() {
             PixelFormat.TRANSLUCENT
         )
         lp.gravity = Gravity.TOP or Gravity.START
-        lp.x = dp(90)
-        lp.y = (resources.displayMetrics.heightPixels * 0.6f).toInt()
+        lp.x = x
+        lp.y = y
 
         var downX = 0f
         var downY = 0f
@@ -87,7 +101,29 @@ class HoldService : AccessibilityService() {
             true
         }
         wm.addView(tv, lp)
-        marker = tv
+        return Pair(tv, lp)
+    }
+
+    // Saat menahan, penanda dibuat "tembus sentuh" supaya sentuhan otomatis
+    // jatuh ke game, bukan ke penanda ini.
+    private fun setMarkersTouchable(touchable: Boolean) {
+        val flags = if (touchable) {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        } else {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        val c = cView
+        val cl = cLp
+        if (c != null && cl != null) {
+            cl.flags = flags
+            try { wm.updateViewLayout(c, cl) } catch (_: Exception) {}
+        }
+        val t = tView
+        val tl = tLp
+        if (t != null && tl != null) {
+            tl.flags = flags
+            try { wm.updateViewLayout(t, tl) } catch (_: Exception) {}
+        }
     }
 
     private fun buildPanel() {
@@ -105,29 +141,14 @@ class HoldService : AccessibilityService() {
             text = "▶ Mulai"
             setOnClickListener { toggle() }
         }
-        val minus = Button(this).apply {
-            isAllCaps = false
-            text = "−"
-            minWidth = 0
-            minimumWidth = 0
-            setOnClickListener { changeRadius(-10) }
-        }
-        val label = TextView(this).apply {
+        val status = TextView(this).apply {
             setTextColor(Color.WHITE)
-            text = "Jarak $radiusDp"
-            setPadding(dp(8), 0, dp(8), 0)
-        }
-        val plus = Button(this).apply {
-            isAllCaps = false
-            text = "+"
-            minWidth = 0
-            minimumWidth = 0
-            setOnClickListener { changeRadius(10) }
+            text = "Geser C ke pusat analog, T ke arah tujuan"
+            textSize = 12f
+            setPadding(dp(8), 0, dp(4), 0)
         }
         row.addView(toggle)
-        row.addView(minus)
-        row.addView(label)
-        row.addView(plus)
+        row.addView(status)
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -142,38 +163,41 @@ class HoldService : AccessibilityService() {
 
         panel = row
         toggleBtn = toggle
-        radiusLabel = label
-    }
-
-    private fun changeRadius(delta: Int) {
-        radiusDp = (radiusDp + delta).coerceIn(30, 300)
-        radiusLabel?.text = "Jarak $radiusDp"
+        statusText = status
     }
 
     private fun refreshUi() {
         toggleBtn?.text = if (holding) "■ Stop" else "▶ Mulai"
     }
 
+    private fun setStatus(s: String) {
+        statusText?.text = s
+    }
+
     private fun toggle() {
         if (holding) {
             holding = false   // rantai akan mengirim sentuhan terakhir (lepas)
             refreshUi()
+            setStatus("Melepas...")
             return
         }
         if (chainActive) return
         startHold()
     }
 
-    private fun startHold() {
-        val m = marker ?: return
+    private fun center(v: View): Pair<Float, Float> {
         val loc = IntArray(2)
-        m.getLocationOnScreen(loc)
-        val cx = loc[0] + m.width / 2f
-        val cy = loc[1] + m.height / 2f
-        val r = radiusDp * resources.displayMetrics.density
-        val d = r / 1.4142f
-        endX = cx - d   // kiri
-        endY = cy - d   // atas
+        v.getLocationOnScreen(loc)
+        return Pair(loc[0] + v.width / 2f, loc[1] + v.height / 2f)
+    }
+
+    private fun startHold() {
+        val c = cView ?: return
+        val t = tView ?: return
+        val (cx, cy) = center(c)
+        val (tx, ty) = center(t)
+        endX = tx
+        endY = ty
 
         val path = Path().apply {
             moveTo(cx, cy)
@@ -183,7 +207,10 @@ class HoldService : AccessibilityService() {
         lastStroke = first
         holding = true
         chainActive = true
+        segDone = 0
+        setMarkersTouchable(false)
         refreshUi()
+        setStatus("Menahan...")
         send(first, false)
     }
 
@@ -203,31 +230,39 @@ class HoldService : AccessibilityService() {
                 if (final) {
                     chainActive = false
                     lastStroke = null
+                    setMarkersTouchable(true)
+                    setStatus("Berhenti")
                 } else {
+                    segDone++
+                    if (segDone % 5 == 0) setStatus("Menahan... ($segDone)")
                     next()
                 }
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
-                resetState()
+                resetState("Dibatalkan sistem")
             }
         }, null)
-        if (!ok) resetState()
+        if (!ok) resetState("Gagal mengirim sentuhan")
     }
 
-    private fun resetState() {
+    private fun resetState(msg: String) {
         holding = false
         chainActive = false
         lastStroke = null
+        setMarkersTouchable(true)
         refreshUi()
+        setStatus(msg)
     }
 
     private fun removeViews() {
         if (!::wm.isInitialized) return
         try { panel?.let { wm.removeView(it) } } catch (_: Exception) {}
-        try { marker?.let { wm.removeView(it) } } catch (_: Exception) {}
+        try { cView?.let { wm.removeView(it) } } catch (_: Exception) {}
+        try { tView?.let { wm.removeView(it) } } catch (_: Exception) {}
         panel = null
-        marker = null
+        cView = null
+        tView = null
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
