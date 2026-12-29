@@ -1,0 +1,16 @@
+{
+  "name": "Bahan Ajar SMP",
+  "short_name": "Bahan Ajar",
+  "description": "Susun modul ajar, LKPD, soal, dan slide untuk SMP/MTs.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6f5",
+  "theme_color": "#155e63",
+  "lang": "id",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

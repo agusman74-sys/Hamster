@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bahan Ajar SMP</title>
+<meta name="theme-color" content="#155e63">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <h1>Bahan Ajar SMP</h1>
+  <div class="bar-actions">
+    <button id="baru">Baru</button>
+    <button id="bukaDaftar">Tersimpan</button>
+  </div>
+</header>
+
+<main>
+  <form id="form" autocomplete="off">
+    <details open>
+      <summary>Identitas</summary>
+      <label>Nama sekolah <input name="sekolah"></label>
+      <label>Nama guru <input name="guru"></label>
+      <div class="row">
+        <label>Kelas <select name="kelas"><option>VII</option><option>VIII</option><option>IX</option></select></label>
+        <label>Semester <select name="semester"><option>Ganjil</option><option>Genap</option></select></label>
+      </div>
+      <label>Tahun ajaran <input name="tahun" placeholder="2026/2027"></label>
+    </details>
+    <details open>
+      <summary>Materi</summary>
+      <label>Mata pelajaran <select name="mapel"></select></label>
+      <label>Topik / materi pokok <input name="topik" required placeholder="mis. Sistem pencernaan manusia"></label>
+      <label>Tujuan pembelajaran (satu per baris)
+        <textarea name="tujuan" rows="3" placeholder="Murid mampu ..."></textarea></label>
+      <div class="row">
+        <label>Pertemuan <input name="pertemuan" type="number" min="1" max="20" value="1"></label>
+        <label>JP per pertemuan <input name="jp" type="number" min="1" max="6" value="2"></label>
+      </div>
+      <label>Model pembelajaran <select name="model"></select></label>
+      <label>Karakteristik murid (opsional)
+        <textarea name="murid" rows="2" placeholder="mis. senang praktik, kemampuan beragam"></textarea></label>
+      <fieldset id="dimensi"><legend>Dimensi profil lulusan</legend></fieldset>
+      <div class="row">
+        <label>Soal pilihan ganda <input name="pg" type="number" min="0" max="50" value="10"></label>
+        <label>Soal esai <input name="esai" type="number" min="0" max="20" value="5"></label>
+        <label>Jumlah slide <input name="slide" type="number" min="4" max="30" value="10"></label>
+      </div>
+    </details>
+  </form>
+
+  <section class="hasil">
+    <nav id="tab" role="tablist"></nav>
+    <ol class="langkah">
+      <li><button id="kerangka" class="utama">Buat kerangka</button></li>
+      <li><button id="salinPrompt">Salin prompt AI</button></li>
+      <li><button id="tempel">Tempel hasil AI</button></li>
+    </ol>
+    <div class="alat">
+      <button id="edit" aria-pressed="false">Edit teks</button>
+      <button id="cetak">Cetak / PDF</button>
+      <button id="word">Unduh Word</button>
+      <button id="presentasi" hidden>Presentasikan</button>
+      <label id="opsiKunci" class="cek" hidden><input type="checkbox" id="tanpaKunci"> Sembunyikan kisi-kisi &amp; kunci</label>
+    </div>
+    <textarea id="editor" hidden aria-label="Isi dokumen (Markdown)"></textarea>
+    <article id="kertas"></article>
+  </section>
+</main>
+
+<dialog id="dlgTempel">
+  <h2>Tempel hasil dari AI</h2>
+  <p>Isi dokumen pada tab ini akan diganti.</p>
+  <textarea id="hasilAI" rows="12"></textarea>
+  <form method="dialog" class="aksi"><button value="batal">Batal</button><button value="pakai" class="utama">Gunakan</button></form>
+</dialog>
+
+<dialog id="dlgPrompt">
+  <h2>Prompt untuk AI</h2>
+  <p>Salin teks ini ke asisten AI pilihan Anda.</p>
+  <textarea id="teksPrompt" rows="14" readonly></textarea>
+  <form method="dialog" class="aksi"><button class="utama">Tutup</button></form>
+</dialog>
+
+<dialog id="dlgDaftar">
+  <h2>Proyek tersimpan</h2>
+  <p>Tersimpan otomatis di perangkat ini setelah topik diisi.</p>
+  <ul id="daftar"></ul>
+  <div class="aksi">
+    <button id="cadangkan">Cadangkan</button>
+    <label class="tombol">Pulihkan<input type="file" id="pulihkan" accept=".json,application/json" hidden></label>
+    <form method="dialog"><button class="utama">Tutup</button></form>
+  </div>
+</dialog>
+
+<div id="panggung" hidden>
+  <div id="layar"></div>
+  <div class="kendali"><button id="mundur" aria-label="Sebelumnya">‹</button><span id="nomor"></span><button id="maju" aria-label="Berikutnya">›</button><button id="tutupPresentasi">Keluar</button></div>
+</div>
+
+<div id="pesan" role="status"></div>
+<script src="templates.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
